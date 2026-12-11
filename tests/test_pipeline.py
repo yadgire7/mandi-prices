@@ -743,7 +743,7 @@ class FetchedDataTests(unittest.TestCase):
         with unittest.mock.patch.object(pipeline, "api_source", failing), \
                 unittest.mock.patch.object(fetch_mandi_prices, "read_dotenv", return_value={}), \
                 unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
-            code = fetch_mandi_prices.main(["--fetch-only", str(self.file)],
+            code = fetch_mandi_prices.main(["--fetch-only", str(self.file), "--source", "datagovin"],
                                            environ={"DATA_GOV_IN_API_KEY": "key-secret-abcdef"})
         self.assertEqual(code, 1)
         back = fetched.read(self.file)

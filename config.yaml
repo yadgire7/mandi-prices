@@ -134,6 +134,16 @@ fetcher:
   warn_after_hours: 2    # older than this: WARN (the fetching machine missed a run)
   fail_after_hours: 12   # older than this: FAIL, nothing posted
 
+# API-first cloud fallback (docs/api-first.md): when data.gov.in cannot be
+# reached from this machine (outside India), fetch the configured crops from
+# a cloud mirror of the same dataset instead of needing a machine in India.
+# The mirror is third-party, so it is fallback-only, the run email says when
+# it was used, and thin or truncated answers fail instead of posting.
+mirror:
+  enabled: true
+  base_url: "https://mandi-api.onrender.com"
+  min_records: 50        # fewer rows than this = broken sync, FAIL
+
 checks:
   max_price: 1000000   # rupees per quintal; anything above is rejected
   jump_factor: 3       # a modal price this many times up or down is flagged
