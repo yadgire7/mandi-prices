@@ -88,6 +88,16 @@ def validate_config(cfg) -> None:
     if not all(isinstance(h, (int, float)) and h > 0 for h in (warn_h, fail_h)) or warn_h >= fail_h:
         problems.append("fetcher.warn_after_hours and fail_after_hours must be positive, warn below fail")
 
+    mirror = cfg.get("mirror")
+    if mirror is not None:
+        base_url = str(mirror.get("base_url") or "")
+        if mirror.get("enabled") and not re.fullmatch(
+                r"https://[a-z0-9.-]+(:\d+)?", base_url):
+            problems.append("mirror.base_url must be a plain https:// address when enabled")
+        min_records = mirror.get("min_records")
+        if not (isinstance(min_records, int) and min_records > 0):
+            problems.append("mirror.min_records must be a positive whole number")
+
     checks = cfg.get("checks") or {}
     for key in ("max_price", "jump_factor", "max_text"):
         if not isinstance(checks.get(key), (int, float)) or checks[key] <= 0:

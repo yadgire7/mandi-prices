@@ -68,10 +68,28 @@ jobs:
             echo "No state branch yet: this run saves the baseline."
           fi
 
-      - name: Get the fetched prices
+      # API-first (docs/api-first.md): try fetching here in the cloud.
+      # data.gov.in refuses non-India IPs, so --source auto falls back to
+      # the cloud mirror of the same dataset. Only if that fails do we use
+      # the Mac's data-branch file, so no machine in India is required.
+      - name: Fetch prices in the cloud
+        env:
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
         run: |
           mkdir -p fetched
-          if git ls-remote --exit-code --heads origin data >/dev/null; then
+          if python fetch_mandi_prices.py --fetch-only fetched/prices.json.gz --source auto; then
+            echo "Cloud fetch OK."
+          else
+            echo "Cloud fetch failed; falling back to the data branch."
+            rm -f fetched/prices.json.gz
+          fi
+
+      - name: Get the fetched prices (data-branch fallback)
+        run: |
+          mkdir -p fetched
+          if [ -f fetched/prices.json.gz ]; then
+            echo "Using the cloud-fetched prices."
+          elif git ls-remote --exit-code --heads origin data >/dev/null; then
             git fetch --quiet --depth=1 origin data
             git show FETCH_HEAD:prices.json.gz > fetched/prices.json.gz
             git log -1 --format='Data branch: %s' FETCH_HEAD

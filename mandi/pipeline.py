@@ -61,6 +61,58 @@ def api_source(client: Client, cfg: dict) -> Callable[[dt.date], list[dict]]:
     return fetch
 
 
+def mirror_source(client, cfg: dict) -> Callable[[dt.date], list[dict]]:
+    """Fetch the configured crops from the cloud mirror (see mandi/mirror.py).
+
+    Thin-data guard: a mirror answer far below a normal day means the sync
+    is broken or partial, so fail loudly instead of posting a thin post.
+    Truncation (a commodity hitting the mirror's 200-record cap) also fails:
+    a silent subset must never look like the whole market.
+    """
+    mirror_cfg = cfg.get("mirror") or {}
+    min_records = int(mirror_cfg.get("min_records", 50))
+    commodities = sorted({name for names in cfg["crops"].values() for name in names})
+
+    def fetch(today: dt.date) -> list[dict]:
+        days = [today - dt.timedelta(days=i) for i in range(int(cfg["fetch"]["days"]))]
+        records = client.records(cfg["state"], commodities, days)
+        if getattr(client, "truncated", None):
+            raise ApiError(
+                "mirror API truncated: " + ", ".join(client.truncated)
+                + " hit the 200-record cap with no pagination", None)
+        if len(records) < min_records:
+            raise ApiError(
+                f"mirror API returned only {len(records)} records "
+                f"(minimum {min_records}); treating it as thin/broken sync", None)
+        return records
+
+    return fetch
+
+
+def chained_source(primary, fallback, notes: list[str] | None = None):
+    """Primary source, falling back once. The fallback is never silent:
+    a note is appended for the run email, and if both fail the error
+    carries both reasons."""
+    def fetch(today: dt.date) -> list[dict]:
+        try:
+            return primary(today)
+        except ApiError as first:
+            try:
+                records = fallback(today)
+            except ApiError as second:
+                raise ApiError(
+                    f"data.gov.in failed ({first}); mirror fallback also "
+                    f"failed ({second})", getattr(first, "status", None)) from second
+            if notes is not None:
+                notes.append(
+                    "data.gov.in could not be reached from this machine, so "
+                    "prices came from the cloud mirror of the same dataset "
+                    f"(mandi-api.onrender.com). Direct error: {first}")
+            return records
+
+    return fetch
+
+
 def is_first_run_window(now_ist: dt.datetime, first_run: str) -> bool:
     hour, minute = (int(x) for x in first_run.split(":"))
     return now_ist.time() >= dt.time(hour, minute)

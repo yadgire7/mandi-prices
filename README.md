@@ -6,12 +6,15 @@ web pages and a short WhatsApp post, for the
 Every step is a fixed rule in code: no AI, and no price is typed by hand.
 The admin reviews each post and pastes it into the WhatsApp Channel.
 
-**Status: running on GitHub, with the Mac fetching.** data.gov.in refuses
-connections from GitHub's servers (they are outside India), so the admin's Mac
-fetches the prices and GitHub does everything else. Emails are marked SHADOW
-(do not post) while the repository variable `SHADOW` is `true`. The full plan
-is in the "Shetkari Shala: Mandi Price Automation Plan" doc. Phase 0 findings
-are in [docs/phase0-findings.md](docs/phase0-findings.md).
+**Status: running on GitHub, fetching API-first in the cloud.** data.gov.in
+refuses connections from GitHub's servers (they are outside India), so each
+run tries data.gov.in first and falls back to a cloud mirror of the same
+dataset; the Mac's `data` branch file is only a backup now, and no machine
+in India is required. See [docs/api-first.md](docs/api-first.md). Emails are
+marked SHADOW (do not post) while the repository variable `SHADOW` is
+`true`. The full plan is in the "Shetkari Shala: Mandi Price Automation
+Plan" doc. Phase 0 findings are in
+[docs/phase0-findings.md](docs/phase0-findings.md).
 
 ```
 Mac (India)  05:45 11:45 17:45 23:45   scripts/fetcher.sh

@@ -27,7 +27,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from mandi import fetched, notify, pipeline, weather_alerts
+from mandi import fetched, mirror, notify, pipeline, summary, weather_alerts
 from mandi.api import ApiError, Client, canonical, load_api_key, parse_date
 from mandi.config import load_config
 
@@ -77,6 +77,9 @@ def parse_args(argv):
                    help="a real run from data another machine fetched, with checks on its age")
     p.add_argument("--no-weather", action="store_true",
                    help="leave the weather alerts out of the post (no download)")
+    p.add_argument("--source", choices=("auto", "datagovin", "mirror"), default="auto",
+                   help="auto: data.gov.in first, cloud mirror fallback (default); "
+                        "datagovin: official API only; mirror: cloud mirror only")
     p.add_argument("--test-email", action="store_true",
                    help="send one test email to check the mail settings; no API call, no pages")
     p.add_argument("--site", type=Path, help="where to build the pages")
@@ -117,22 +120,60 @@ def send_test_email(env: dict) -> int:
     return 0
 
 
+def build_source(args, cfg: dict, env: dict, notes: list[str]):
+    """The fetch source for --source: official API, mirror, or chained.
+
+    auto with no key falls back to the mirror alone (the mirror needs no
+    key), with a note so the run email never hides where prices came from.
+    """
+    mirror_cfg = cfg.get("mirror") or {}
+    mirror_on = bool(mirror_cfg.get("enabled", True)) and args.source != "datagovin"
+    fallback = None
+    if mirror_on:
+        client = mirror.MirrorClient(mirror_cfg.get("base_url") or mirror.DEFAULT_BASE)
+        fallback = pipeline.mirror_source(client, cfg)
+    if args.source == "mirror":
+        if fallback is None:
+            raise RuntimeError("mirror source is disabled in config.yaml (mirror.enabled)")
+        return fallback
+    key, key_notes = load_api_key(env)
+    notes.extend(key_notes)
+    if not key:
+        if fallback is not None:
+            notes.append("No data.gov.in API key on this machine, so prices came "
+                         "from the cloud mirror of the same dataset "
+                         "(mandi-api.onrender.com).")
+            return fallback
+        raise RuntimeError("no API key: set DATA_GOV_IN_API_KEY or add it to .env")
+    primary = pipeline.api_source(Client(key), cfg)
+    return pipeline.chained_source(primary, fallback, notes) if fallback else primary
+
+
 def fetch_only(args, env: dict) -> int:
     """Fetch today's window and save it for another machine to process. No pages, no email."""
     now = dt.datetime.fromisoformat(args.at).replace(tzinfo=pipeline.IST) if args.at \
         else dt.datetime.now(pipeline.IST)
     cfg = load_config(args.config)
-    key, _ = load_api_key(env)
-    if not key:
-        print("no API key: set DATA_GOV_IN_API_KEY or add it to .env", file=sys.stderr)
+    notes: list[str] = []
+    try:
+        source = build_source(args, cfg, env, notes)
+    except RuntimeError as err:
+        print(str(err), file=sys.stderr)
         return 1
     try:
-        records = pipeline.api_source(Client(key), cfg)(now.date())
+        records = source(now.date())
     except ApiError as err:
         fetched.write(args.fetch_only, now, error=err)
         print(notify.scrub(f"Fetch FAILED, error saved for the run email: {err}", env), file=sys.stderr)
         return 1
     fetched.write(args.fetch_only, now, records)
+    short = summary.concise_summary(records, cfg, now.date())
+    if short:
+        summary_path = args.fetch_only.with_suffix(".summary.txt")
+        summary_path.write_text(short + "\n", encoding="utf-8")
+        print(f"Concise summary: {summary_path}")
+    for note in notes:
+        print(note)
     print(f"Fetched {len(records)} records at {now:%Y-%m-%d %H:%M} IST into {args.fetch_only}")
     return 0
 
@@ -168,12 +209,7 @@ def main(argv=None, environ=os.environ) -> int:
                     "Is the Mac awake and online?")
             source = fetched.source(data, cfg, now)
         else:
-            key, notes = load_api_key(env)
-            for note in notes:
-                report.warnings.append(note)
-            if not key:
-                raise RuntimeError("no API key: set DATA_GOV_IN_API_KEY or add it to .env")
-            source = pipeline.api_source(Client(key), cfg)
+            source = build_source(args, cfg, env, report.warnings)
         if args.dry_run or args.no_weather:
             alerts, weather_note = None, "Weather alerts not read (dry run or --no-weather)."
         else:
